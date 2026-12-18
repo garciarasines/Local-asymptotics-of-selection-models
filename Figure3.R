@@ -113,9 +113,10 @@ cat("Exact and Gaussian selection probabilities at h = 0:", varphi0, varphi_star
 
 
 # Plot
-pdf("Figure3.pdf", width = 8, height = 8)
+pdf("Figure3.pdf", width = 6, height = 6)
 par(mfrow = c(2, 2))
 par(cex = 1)
+par(mar = c(3.5, 3.5, 1, 0.5), mgp = c(2.2, 0.7, 0))
 
 plot(z1s, p_star_z1, xlab = expression(z[1]), ylab = "p*", type = "l", lty = 2, lwd = 2)
 
