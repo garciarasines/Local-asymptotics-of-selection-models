@@ -44,7 +44,7 @@ varphi_star = function(h, type){
 varphi_star_ratio = function(h, type) varphi_star(h, type)/varphi_star(0, type)
 
 # Plots
-pdf("Exponential_approximation.pdf", width = 8, height = 8)
+pdf("Figure2.pdf", width = 8, height = 8)
 par(mfrow = c(2, 2))
 par(cex = 1)
 hs = seq(-2, 2, length.out = 1e2)
