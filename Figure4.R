@@ -1,76 +1,81 @@
-library(mcmc)
+# Gauss-Legendre quadrature
+gl = function(k, a, b) {
 
-# p_star function 
-p_star = function(z, mu, sigma2, t, n1, n2) {
-  
+  # nodes are the eigenvalues of the Jacobi matrix, weights come from the first row of its eigenvectors
+  j = 1:(k - 1)
+  J = matrix(0, k, k)
+  J[cbind(j, j + 1)] = j/sqrt(4*j^2 - 1)
+  e = eigen(J + t(J), symmetric = TRUE)
+
+  # rescale from [-1, 1] to [a, b]
+  list(x = (a + b)/2 + (b - a)*e$values/2,
+       w = (b - a)*e$vectors[1, ]^2)
+}
+
+# p_star function. Selection probability given the full sample mean y and MLE variance v
+p_star = function(y, v, t, n1, n2, beta_quad) {
+
   n = n1 + n2
-  gamma1 = n1/n
-  gamma2 = n2/n
-  
-  # observed (y, v) from z
-  y = mu + z[1]/sqrt(n)
-  v = sigma2 + z[2]/sqrt(n) - (z[1]/sqrt(n))^2
-  
-  # fixed terms (precompute once)
-  logfy_y = dnorm(y, sd = 1/sqrt(n), log = TRUE)
-  logfv_v = dchisq(n*v, df = n - 1, log = TRUE) + log(n)
-  
-  # helpers (vectorized in y1)
-  y2 = function(y1) (y - gamma1*y1) / gamma2
-  
-  v2 = function(y1, v1) {
-    y2v = y2(y1)
-    (v - gamma1*v1 - gamma1*gamma2*(y1 - y2v)^2)/gamma2
+  a = (n2 - 1)/2
+
+  # quadrature for B = n1*v1/(n*v) ~ Beta((n1 - 1)/2, n2/2)
+  b = beta_quad$x
+  w = beta_quad$w*dbeta(b, (n1 - 1)/2, n2/2)
+  stopifnot(abs(sum(w) - 1) < 1e-10)
+
+  # p_star is 0 when v <= 0
+  p = numeric(length(v))
+  ok = v > 0
+  q = sqrt(n1)*y[ok]/sqrt(v[ok])
+  prob = numeric(length(q))
+
+  # given B, the difference of subsample means enters through U with (1 + U)/2 ~ Beta(a, a), and selection is U > u
+  for (j in seq_along(b)) {
+    u = (t*sqrt(n*b[j]/n1) - q)/sqrt(n2*(1 - b[j]))
+    prob = prob + w[j]*pbeta((1 - u)/2, a, a)
   }
-  
-  logfy1 = function(y1) dnorm(y1, sd = 1/sqrt(n1), log = TRUE)
-  logfy2 = function(y2v) dnorm(y2v, sd = 1/sqrt(n2), log = TRUE)
-  
-  logfv1 = function(v1) dchisq(n1*v1, df = n1 - 1, log = TRUE) + log(n1)
-  logfv2 = function(v2v) dchisq(n2*v2v, df = n2 - 1, log = TRUE) + log(n2)
-  
-  # inner integrand: vector in y1 for a fixed v1
-  inner = function(y1, v1) {
-    
-    y2v = y2(y1)
-    v2v = v2(y1, v1)
-    
-    ok = is.finite(y1) & is.finite(v2v) & (v1 > 0) & (v2v > 0)
-    out = numeric(length(y1))
-    if (!any(ok)) return(out)
-    
-    out[ok] = exp(
-      logfy1(y1[ok]) +
-        logfy2(y2v[ok]) +
-        logfv1(v1) +
-        logfv2(v2v[ok]) -
-        logfy_y -
-        logfv_v
-    )
-    
-    out
+
+  p[ok] = pmin(1, pmax(0, prob))
+  p
+}
+
+# p-value. SLAN reference distribution for mu0 = 0, returned as the function z -> P(Z1 > z | selection)
+p_val = function(t, n1, n2, k = 64, step = 0.01) {
+
+  stopifnot(n1 >= 2, n2 >= 2)
+  n = n1 + n2
+
+  # quadrature for B in p_star and for z2 ~ N(0, 2)
+  beta_quad = gl(k, 0, 1)
+  g = gl(k, -9, 9)
+  w = g$w*dnorm(g$x)
+  stopifnot(abs(sum(w) - 1) < 1e-11)
+
+  z1 = seq(-9, 9, by = step)
+  z2 = sqrt(2)*g$x
+  f = numeric(length(z1))
+
+  # unnormalized density of z1 given selection, f(z1) = dnorm(z1)*E[p_star | z1], in blocks of 100 values of z1
+  for (i in split(seq_along(z1), ceiling(seq_along(z1)/100))) {
+
+    # observed (y, v) from z for (mu0, sigma2) = (0, 1)
+    z = rep(z1[i], each = k)
+    y = z/sqrt(n)
+    v = 1 + z2/sqrt(n) - z^2/n
+    p = matrix(p_star(y, v, t, n1, n2, beta_quad), nrow = k)
+    f[i] = dnorm(z1[i])*drop(crossprod(w, p))
   }
-  
-  # g(v1) must accept vector v1 because integrate() passes vectors
-  g = function(v1_vec) {
-    
-    sapply(v1_vec, function(v1) {
-      
-      lower_y1 = t*sqrt(v1 / n1)
-      upper_y1 = y + 5*sqrt(sigma2/n1)
-      
-      integrate(
-        function(y1) inner(y1, v1),
-        lower = lower_y1,
-        upper = upper_y1,
-        rel.tol = 1e-6
-      )$value
-      
-    })
-    
-  }
-  
-  integrate(g, lower = 0, upper = sigma2 + 5/sqrt(n1), rel.tol = 1e-6)$value
+
+  # integrate the cubic spline from right to left
+  slope = splinefun(z1, f, method = "natural")(z1, deriv = 1)
+  area = step*(head(f, -1) + tail(f, -1))/2 - step^2*diff(slope)/12
+  stopifnot(min(area) > -1e-13)
+  prob = c(rev(cumsum(rev(pmax(area, 0)))), 0)
+  S = splinefun(z1, prob/prob[1], method = "natural")
+
+  # p-value function, with z truncated to [-9, 9]
+  function(z) pmax(0, pmin(1, S(pmax(-9, pmin(9, z)))))
+
 }
 
 # MLEs
@@ -82,104 +87,62 @@ test = function(y, t, n1, n2) {
   mean(y[1:n1]) > t*sqrt(v(y[1:n1])/n1)
 }
 samp = function(mu, sigma2, t, n1, n2) {
-  
+
   n = n1 + n2
   cond = FALSE
-  
+
   while (!cond) {
     y = rnorm(n, mean = mu, sd = sqrt(sigma2))
     cond = test(y, t, n1, n2)
   }
-  
+
   return(y)
 }
 
-# p-value
-p_val = function(y, mu0, type, t, n1, n2, MCMC_samples) {
-  
-  n = n1 + n2
-  sigma2_est = var(y)
-  z1_obs = sqrt(n)*(mean(y) - mu0)
-  
-  if (n2 == 0) {
-    
-    if (type == "SLAN") {
-      
-      a = function(z1) z1^2 / sqrt(n) - sqrt(n) * sigma2_est
-      b = function(z1) (sqrt(n) / t^2) * (z1 + sqrt(n) * mu0)^2 + z1^2 / sqrt(n) - sqrt(n) * sigma2_est
-      
-      integrand = function(z1) {
-        dnorm(z1, sd = sqrt(sigma2_est)) * (
-          exp(pnorm(b(z1), sd = sqrt(2) * sigma2_est, log.p = TRUE)) -
-            exp(pnorm(a(z1), sd = sqrt(2) * sigma2_est, log.p = TRUE))
-        )
-      }
-      
-      p = integrate(integrand, z1_obs, 20, rel.tol = 1e-8)$value /
-        integrate(integrand, -sqrt(n) * mu0, 20, rel.tol = 1e-8)$value
-      
-    } else if (type == "plugin") {
-      
-      den = pnorm(t * sqrt(v(y)) - mu0 * sqrt(n), sd = sqrt(sigma2_est), lower.tail = FALSE)
-      num = pnorm(z1_obs, sd = sqrt(sigma2_est), lower.tail = FALSE)
-      
-      p = num / den
-    }
-    
-  } else if (n2 > 0) {
-    
-    if (type == "SLAN") {
-      
-      log_den = function(z) {
-        dnorm(z[1], sd = sqrt(sigma2_est), log = T) + dnorm(z[2], sd = 2*sigma2_est, log = T) + log(p_star(z, mu0, sigma2_est, t, n1, n2))
-      }
-      
-      MCMC = metrop(log_den, c(0, 0), nbatch = MCMC_samples, scale = 1)
-      
-      z1_obs = sqrt(n)*(mean(y) - mu0)
-      
-      p = mean(MCMC$batch[ , 1] > z1_obs)
-      
-    }
-  }
-  
-  p
-  
-}
+# Simulation. Standardized statistic z = sqrt(n)*y_bar/sd for B selected samples
+SIM = function(mu, sigma2, t, n1, n2, B = 1e5) {
 
-# Simulation
-SIM = function(mu, sigma2, mu0, type, t, n1, n2, B = 1e3, MCMC_samples = 5e3) {
-  
-  pvals = numeric(B)
-  
-  pb = txtProgressBar(min = 0, max = B, style = 3)
-  on.exit(close(pb), add = TRUE)
-  
+  n = n1 + n2
+  z = numeric(B)
+
   for (b in 1:B) {
-    
+
     set.seed(b)
     y = samp(mu, sigma2, t, n1, n2)
-    pvals[b] = p_val(y, mu0, type, t, n1, n2, MCMC_samples)
-    
-    plot(ecdf(pvals[1:b]))
-    
-    setTxtProgressBar(pb, b)
+    z[b] = sqrt(n)*y_bar(y)/sd(y)
   }
-  
-  pvals
-  
+
+  z
+
 }
 
 # Results
-ps0 = SIM(mu = 0, sigma2 = 1, mu0 = 0, type = "SLAN", t = 1, n1 = 100, n2 = 50)
-ps1 = SIM(mu = 0.15, sigma2 = 1, mu0 = 0, type = "SLAN", t = 1, n1 = 100, n2 = 50)
+n1 = 100
+n2 = 50
+t = 1
+B = 1e5
+
+p = p_val(t, n1, n2)
+
+z0 = SIM(mu = 0, sigma2 = 1, t = t, n1 = n1, n2 = n2, B = B)
+z1 = SIM(mu = 0.15, sigma2 = 1, t = t, n1 = n1, n2 = n2, B = B)
+
+ps0 = p(z0)
+ps1 = p(z1)
+
+# rejection rates at level 0.05
+mean(ps0 <= 0.05)
+mean(ps1 <= 0.05)
+
+write.csv(data.frame(seed = 1:B, z_null = z0, z_alt = z1, p_null = ps0, p_alt = ps1), "Gaussian_pvals_100k.csv", row.names = FALSE)
 
 # Plots
-pdf("Gaussian_pvals.pdf", width = 8, height = 4)
+pdf("Figure4.pdf", width = 8, height = 4)
 par(mfrow = c(1, 2))
 par(cex = 1)
-plot(ecdf(ps0), col = 1, main = "null", xlab = "p", ylab = "F(p)", lwd = 2)
-abline(a = 0, b = 1)
-plot(ecdf(ps1), col = 1, main = "alt", xlab = "p", ylab = "F(p)", lwd = 2)
-abline(a = 0, b = 1)
+par(mar = c(4, 4, 2.4, 1), mgp = c(2.4, 0.7, 0))
+plot(ecdf(ps0), col = 1, main = "Null", xlab = "p", ylab = "F(p)", lwd = 1.5, do.points = FALSE, verticals = TRUE, xlim = c(0, 1), ylim = c(0, 1), xaxs = "i", yaxs = "i")
+abline(a = 0, b = 1, lty = 2, col = "grey40")
+plot(ecdf(ps1), col = 1, main = "Alternative", xlab = "p", ylab = "F(p)", lwd = 1.5, do.points = FALSE, verticals = TRUE, xlim = c(0, 1), ylim = c(0, 1), xaxs = "i", yaxs = "i")
+abline(a = 0, b = 1, lty = 2, col = "grey40")
 dev.off()
