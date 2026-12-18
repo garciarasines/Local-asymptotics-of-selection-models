@@ -3,7 +3,7 @@ n = 40
 theta = 2
 t = 0.5
 sigmaW = 1
-y_bar = 1/theta 
+y_bar = 1/theta
 u = 3.8
 
 # p_star functions
@@ -44,16 +44,22 @@ varphi_star = function(h, type){
 varphi_star_ratio = function(h, type) varphi_star(h, type)/varphi_star(0, type)
 
 # Plots
-pdf("Figure2.pdf", width = 8, height = 8)
+hs = seq(-2, 2, length.out = 1e2)
+
+# Exact (grey) and approximate (black) log ratios for one type of selection. The y range covers both curves
+plot_type = function(type){
+  r = log(sapply(hs, function(h) varphi_ratio(h, type)))
+  r_star = log(sapply(hs, function(h) varphi_star_ratio(h, type)))
+  plot(hs, r, type = "l", lwd = 2, xlab = "h", ylab = "r/r*", col = 8, ylim = range(r, r_star))
+  lines(hs, r_star, lwd = 2)
+}
+
+pdf("Figure2.pdf", width = 6, height = 6)
 par(mfrow = c(2, 2))
 par(cex = 1)
-hs = seq(-2, 2, length.out = 1e2)
-plot(hs, log(sapply(hs, function(h) varphi_ratio(h, "det"))), type = "l", lwd = 2, xlab = "h", ylab = "r/r*", col = 8)
-lines(hs, log(sapply(hs, function(h) varphi_star_ratio(h, "det"))), lwd = 2)
-plot(hs, log(sapply(hs, function(h) varphi_ratio(h, "carving"))), type = "l", lwd = 2, xlab = "h", ylab = "r/r*", col = 8)
-lines(hs, log(sapply(hs, function(h) varphi_star_ratio(h, "carving"))), lwd = 2)
-plot(hs, log(sapply(hs, function(h) varphi_ratio(h, "rand"))), type = "l", lwd = 2, xlab = "h", ylab = "r/r*", col = 8)
-lines(hs, log(sapply(hs, function(h) varphi_star_ratio(h, "rand"))), lwd = 2)
-plot(hs, log(sapply(hs, function(h) varphi_ratio(h, "cond"))), type = "l", lwd = 2, xlab = "h", ylab = "r/r*", col = 8)
-lines(hs, log(sapply(hs, function(h) varphi_star_ratio(h, "cond"))), lwd = 2)
+par(mar = c(3.5, 3.5, 1, 0.5), mgp = c(2.2, 0.7, 0))
+plot_type("det")
+plot_type("carving")
+plot_type("rand")
+plot_type("cond")
 dev.off()
