@@ -84,23 +84,23 @@ res_exponential_r_100 = SIM(theta0 = 2, gamma = 1/5, n = 100, model = "exponenti
 
 # Plot
 
-# Empirical CDFs of the posterior CDF at the true parameter. Black: normal, blue: exponential. Dashed: deterministic, dotted: randomized
+# Empirical CDFs of the posterior CDF at the true parameter. Black: normal, grey: exponential. Dashed: deterministic, dotted: randomized
 xs = seq(0, 1, length.out = 1e3)
 pdf("Figure6.pdf", width = 8, height = 4)
 par(mfrow = c(1, 2))
 par(cex = 1)
 
 # n = 50
-plot(xs, sapply(xs, function(x) mean(res_normal_d_50 < x)), type = "l", lty = 2, main = "", xlab = "", ylab = "", col = "black", xlim = c(0, 1))
+plot(xs, sapply(xs, function(x) mean(res_normal_d_50 < x)), type = "l", lty = 2, main = "", xlab = "Posterior CDF at true parameter", ylab = "Empirical CDF", col = "black", xlim = c(0, 1))
 lines(xs, sapply(xs, function(x) mean(res_normal_r_50 < x)), lty = 3, col = "black")
-lines(xs, sapply(xs, function(x) mean(res_exponential_d_50 < x)), lty = 2, col = "blue")
-lines(xs, sapply(xs, function(x) mean(res_exponential_r_50 < x)), lty = 3, col = "blue")
+lines(xs, sapply(xs, function(x) mean(res_exponential_d_50 < x)), lty = 2, col = "grey60")
+lines(xs, sapply(xs, function(x) mean(res_exponential_r_50 < x)), lty = 3, col = "grey60")
 abline(a = 0, b = 1)
 
 # n = 100
-plot(xs, sapply(xs, function(x) mean(res_normal_d_100 < x)), type = "l", lty = 2, main = "", xlab = "", ylab = "", col = "black", xlim = c(0, 1))
+plot(xs, sapply(xs, function(x) mean(res_normal_d_100 < x)), type = "l", lty = 2, main = "", xlab = "Posterior CDF at true parameter", ylab = "Empirical CDF", col = "black", xlim = c(0, 1))
 lines(xs, sapply(xs, function(x) mean(res_normal_r_100 < x)), lty = 3, col = "black")
-lines(xs, sapply(xs, function(x) mean(res_exponential_d_100 < x)), lty = 2, col = "blue")
-lines(xs, sapply(xs, function(x) mean(res_exponential_r_100 < x)), lty = 3, col = "blue")
+lines(xs, sapply(xs, function(x) mean(res_exponential_d_100 < x)), lty = 2, col = "grey60")
+lines(xs, sapply(xs, function(x) mean(res_exponential_r_100 < x)), lty = 3, col = "grey60")
 abline(a = 0, b = 1)
 dev.off()
