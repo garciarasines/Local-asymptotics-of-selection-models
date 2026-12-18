@@ -85,11 +85,11 @@ pdf("Figure5.pdf", width = 8, height = 4)
 par(mfrow = c(1, 2))
 par(cex = 1)
 
-plot(grid, approx_hs[, 1], type = "l", lty = 1, main = "", xlab = "", ylab = "", ylim = c(0, 0.2), lwd = 2)
+plot(grid, approx_hs[, 1], type = "l", lty = 1, main = "", xlab = "h", ylab = "Posterior density", ylim = c(0, 0.2), lwd = 2)
 lines(grid, exact_hs[, 1], lty = 1, col = 8, lwd = 2)
 lines(grid, plain, lty = 2, lwd = 2)
 
-plot(grid, approx_hs[, 2], type = "l", lty = 1, main = "", xlab = "", ylab = "", ylim = c(0, 0.2), lwd = 2)
+plot(grid, approx_hs[, 2], type = "l", lty = 1, main = "", xlab = "h", ylab = "Posterior density", ylim = c(0, 0.2), lwd = 2)
 lines(grid, exact_hs[, 2], lty = 1, col = 8, lwd = 2)
 lines(grid, plain, lty = 2, lwd = 2)
 dev.off()
