@@ -7,97 +7,123 @@ n2 = 20
 n = n1 + n2
 gamma1 = n1/n
 gamma2 = n2/n
-M = 5e4 
+M = 5e5
+stopifnot(n1 > 1, n2 > 1, sigma20 > 0, t > 0)
 
 # Selection function
 
 # Write (y, v) in terms of (z1, z2) for a true parameter (mu0, sigma20)
-z_inv_1 = function(z) mu0 + z[1]/sqrt(n)
-z_inv_2 = function(z) sigma20 + z[2]/sqrt(n) - (z_inv_1(z) - mu0)^2  
+z_inv_1 = function(z1) mu0 + z1/sqrt(n)
+z_inv_2 = function(z1, z2) sigma20 + z2/sqrt(n) - z1^2/n
 
-# Log-densities of y_bar, y_bar^1, y_bar^2
-logfy = function(y) dnorm(y, sd = 1/sqrt(n), log = T)
-logfy1 = function(y1) dnorm(y1, sd = 1/sqrt(n1), log = T)
-logfy2 = function(y2) dnorm(y2, sd = 1/sqrt(n2), log = T)
-
-# Log-densities of v, v1, v2
-logfv = function(v) dchisq(n*v, df = n - 1, log = T) + log(n)
-logfv1 = function(v1) dchisq(n1*v1, df = n1 - 1, log = T) + log(n1)
-logfv2 = function(v2) dchisq(n2*v2, df = n2 - 1, log = T) + log(n2)
-
-y2 = function(y, y1) (y - gamma1*y1)/gamma2
-v2 = function(y, v, y1, v1) (v - gamma1*v1 - gamma1*gamma2*(y1 - y2(y, y1))^2)/gamma2
-
-# Conditional density of (y1, v1)|(y, v)
-fcond = function(y1, v1, y, v) exp(logfy1(y1) + logfy2(y2(y, y1)) + logfv1(v1) + logfv2(v2(y, v, y1, v1)) - logfy(y) - logfv(v))
+# Given (y, v), let R = sqrt(n*v). Then y1 = y + sqrt(gamma2/n1)*R*u and n1*v1 = R^2*(1 - u^2)*B,
+# where (1 + u)/2 ~ Beta(d, d) and B ~ Beta(a, b) are independent
+a = (n1 - 1)/2
+b = (n2 - 1)/2
+d = (n - 2)/2
 
 # Selection function. Selection condition is y1 > t*sqrt(v1/n1)
+# In terms of (u, B) this is s > 0 and B < n1*s^2/(t^2*(1 - u^2)), with s = sqrt(n1)*y/R + sqrt(gamma2)*u
+# p_star is extended by zero when v <= 0
 p_star = function(z){
-  y = z_inv_1(z)
-  v = z_inv_2(z)
-  conditional_density = function(y1, v1) fcond(y1, v1, y, v)
-  g = Vectorize(function(v1) integrate(Vectorize(function(y1) conditional_density(y1, v1)),
-                                       lower = t*sqrt(v1/n1), upper = y + 5*sqrt(sigma20/n1))$value)
-  integrate(g, 0, sigma20 + 5/sqrt(n1))$value
-} 
+  y = z_inv_1(z[1])
+  v = z_inv_2(z[1], z[2])
+  if (v <= 0) return(0)
+  R = sqrt(n*v)
+  integrand = function(u){
+    s = sqrt(n1)*y/R + sqrt(gamma2)*u
+    bound = n1*pmax(s, 0)^2/(t^2*(1 - u^2))
+    pbeta(bound, a, b)*dbeta((1 + u)/2, d, d)/2
+  }
+  integrate(integrand, -1, 1, rel.tol = 1e-9, abs.tol = 1e-11, subdivisions = 300)$value
+}
 
-#  True selection probability 
+# True selection probability
+
+# Exact selection probability. Q = n1*v1/sigma2 ~ chi-square(n1 - 1) is independent of y1 ~ N(mu, sigma2/n1)
 varphi = function(h) {
   mu = mu0 + h[1]/sqrt(n)
   sigma2 = sigma20 + h[2]/sqrt(n)
-  log_phi_v = function(v) pnorm(sqrt(n1/sigma2)*(mu - t*sqrt(v/n1)), log.p = T)
-  integrand = Vectorize(function(v) exp(dchisq(n1*v/sigma2, df = n1-1, log = T) + log(n1/sigma2) + log_phi_v(v)))
-  integrate(integrand, 1e-4, sigma2 + 5/sqrt(n1), stop.on.error = FALSE)$value
+  stopifnot(sigma2 > 0)
+  integrand = function(q) pnorm(sqrt(n1/sigma2)*mu - t*sqrt(q/n1))*dchisq(q, df = n1 - 1)
+  integrate(integrand, 0, Inf, rel.tol = 1e-11)$value
 }
 
-varphi_ratio = function(h) varphi(h)/varphi(c(0, 0))
+varphi0 = varphi(c(0, 0))
+varphi_ratio = function(h) varphi(h)/varphi0
 
-#  Asymptotic selection probability 
+# Independent check against the noncentral t distribution. The t statistic here uses the MLE variance
+check_exact = function(h) {
+  mu = mu0 + h[1]/sqrt(n)
+  sigma2 = sigma20 + h[2]/sqrt(n)
+  ref = pt(t*sqrt((n1 - 1)/n1), df = n1 - 1, ncp = sqrt(n1/sigma2)*mu, lower.tail = F)
+  stopifnot(abs(varphi(h) - ref) < 1e-8)
+}
 
-# Selection probability
-FI_inv = matrix(c(sigma20, 0, 0, 2*sigma20^2), nrow = 2)
-y_bar = function(z) mu0 + z[1]/sqrt(n)
-sigma_hat = function(z) sqrt(max(sigma20 + z[2]/sqrt(n) - z[1]^2/n, 1e-6))
-test = function(y) mean(y) - t*sqrt(n1-1)*sd(y)/n1 > 0
-# Approximation of phi*
+# Asymptotic selection probability
+
+# Z ~ N(h, FI_inv) with FI_inv = diag(sigma20, 2*sigma20^2). Use common random numbers at all h
+# e1, e2: Samples of Z - h, so that Z = h + (e1, e2)
+# u, B: Samples of the variables in p_star, so that given Z the selection condition is sqrt(n1)*y > R*k
+# The selection indicator is extended by zero when v <= 0
 set.seed(123)
-# Samples_1: Conditional samples of Y given y_bar and sigma_hat are sigma_hat*Samples_1 + y_bar
-Samples_1 = sqrt(n/(n-1))*scale(matrix(rnorm(n*M), nrow = n))
-# Samples_2: Samples of Z's for MC estimation of varphi(h) are set as Z = h + FI_inv^(1/2)*Samples_2
-Samples_2 = matrix(rnorm(2*M), nrow = 2) 
+e1 = rnorm(M, sd = sqrt(sigma20))
+e2 = rnorm(M, sd = sqrt(2)*sigma20)
+u = 2*rbeta(M, d, d) - 1
+B = rbeta(M, a, b)
+k = t*sqrt((1 - u^2)*B/n1) - sqrt(gamma2)*u
 varphi_star = function(h){
-  tests = numeric(M)
-  for (j in 1:M){
-    Sample = y_bar(h + sqrt(FI_inv)%*%Samples_2[ , j]) + sigma_hat(h + sqrt(FI_inv)%*%Samples_2[ , j])*Samples_1[ , j]
-    tests[j] = test(Sample[1:n1])
-  }
-  mean(tests)
+  z1 = e1 + h[1]
+  z2 = e2 + h[2]
+  y = z_inv_1(z1)
+  v = z_inv_2(z1, z2)
+  mean((v > 0) & (sqrt(n1)*y > sqrt(pmax(n*v, 0))*k))
 }
 
 varphi_star0 = varphi_star(c(0, 0))
 varphi_star_ratio = function(h) varphi_star(h)/varphi_star0
 
 
-# Plot
-pdf("Gaussian_approximation.pdf", width = 8, height = 8)
-par(mfrow = c(2, 2))
-par(cex = 1)
+# Curves
 
+# p_star along z1 with z2 = 0, and along z2 with z1 = 1
 z1s = seq(-1, 5, length.out = 1e3)
 z2 = 0
-plot(z1s, sapply(z1s, function(z1) p_star(c(z1, z2))), xlab = "z1", ylab = "p*", type = "l", lty = 2, lwd = 2)
+p_star_z1 = sapply(z1s, function(z1) p_star(c(z1, z2)))
 
 z2s = seq(-1, 5, length.out = 1e3)
 z1 = 1
-plot(z2s, sapply(z2s, function(z2) p_star(c(z1, z2))), xlab = "z2", ylab = "p*", type = "l", lty = 2, lwd = 2)
+p_star_z2 = sapply(z2s, function(z2) p_star(c(z1, z2)))
+stopifnot(all(is.finite(c(p_star_z1, p_star_z2))), min(p_star_z1, p_star_z2) >= 0, max(p_star_z1, p_star_z2) <= 1 + 1e-9)
 
-h1s = seq(-1, 5, length.out = 50)
+# Log selection probability ratios along h1 with h2 = 0, and along h2 with h1 = 1. The grids include 0 and 1
+h1s = sort(unique(c(seq(-1, 5, length.out = 50), 0, 1)))
 h2 = 0
-plot(h1s, log(sapply(h1s, function(h1) varphi_ratio(c(h1, h2)))), xlab = "h1", ylab = "r/r*", type = "l", lty = 1, lwd = 2, col = 8)
-lines(h1s, log(sapply(h1s, function(h1) varphi_star_ratio(c(h1, h2)))), lwd = 2)
+invisible(sapply(h1s, function(h1) check_exact(c(h1, h2))))
+log_ratio_h1 = log(sapply(h1s, function(h1) varphi_ratio(c(h1, h2))))
+log_ratio_star_h1 = log(sapply(h1s, function(h1) varphi_star_ratio(c(h1, h2))))
 
-h2s = seq(-1, 5, length.out = 50)
+h2s = sort(unique(c(seq(-1, 5, length.out = 50), 0, 1)))
 h1 = 1
-plot(h2s, log(sapply(h2s, function(h2) varphi_ratio(c(h1, h2)))), xlab = "h2", ylab = "r/r*", type = "l", lty = 1, lwd = 2, col = 8)
-lines(h2s, log(sapply(h2s, function(h2) varphi_star_ratio(c(h1, h2)))), lwd = 2)
+invisible(sapply(h2s, function(h2) check_exact(c(h1, h2))))
+log_ratio_h2 = log(sapply(h2s, function(h2) varphi_ratio(c(h1, h2))))
+log_ratio_star_h2 = log(sapply(h2s, function(h2) varphi_star_ratio(c(h1, h2))))
+
+cat("Exact and Gaussian selection probabilities at h = 0:", varphi0, varphi_star0, "\n")
+
+
+# Plot
+pdf("Figure3.pdf", width = 8, height = 8)
+par(mfrow = c(2, 2))
+par(cex = 1)
+
+plot(z1s, p_star_z1, xlab = expression(z[1]), ylab = "p*", type = "l", lty = 2, lwd = 2)
+
+plot(z2s, p_star_z2, xlab = expression(z[2]), ylab = "p*", type = "l", lty = 2, lwd = 2)
+
+plot(h1s, log_ratio_h1, ylim = range(log_ratio_h1, log_ratio_star_h1), xlab = expression(h[1]), ylab = "r/r*", type = "l", lty = 1, lwd = 2, col = "grey60")
+lines(h1s, log_ratio_star_h1, lwd = 2)
+
+plot(h2s, log_ratio_h2, ylim = range(log_ratio_h2, log_ratio_star_h2), xlab = expression(h[2]), ylab = "r/r*", type = "l", lty = 1, lwd = 2, col = "grey60")
+lines(h2s, log_ratio_star_h2, lwd = 2)
 dev.off()
