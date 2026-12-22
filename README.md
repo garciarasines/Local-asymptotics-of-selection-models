@@ -2,7 +2,7 @@
 
 R code to reproduce all numerical results in
 
-> D. García Rasines and G. A. Young, *Local asymptotics of selection models with application in Bayesian selective inference*, Journal of the Royal Statistical Society: Series B.
+> D. García Rasines and G. A. Young, *Local asymptotics of selection models with applications in Bayesian selective inference*.
 
 ## Requirements
 
