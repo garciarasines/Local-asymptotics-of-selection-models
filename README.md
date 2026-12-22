@@ -20,18 +20,6 @@ Base R only (the `stats`, `graphics` and `grDevices` packages, which are loaded 
 | `Figure6.R` | `Figure6.pdf` | Figure 6: distribution of the posterior CDF at the true parameter (Section 4.3) |
 | `Supplement.R` | `Supplement_figure.pdf`, `Supplement_table.csv` | Figure S1 and Table S1 (Supplementary Material, Section G). The script also prints the rows of Table S1 in LaTeX and the interval limits and probabilities quoted in Section G |
 
-## Usage
-
-Each script is self-contained and writes its output to the working directory, for example
-
-```
-Rscript Figure1.R
-```
-
-## Reproducibility
-
-Random seeds are fixed: `set.seed(123)` in `Figure1.R`, `Figure3.R` and `Figure6.R`, `set.seed(b)` for replication `b` in `Figure4.R`, and `set.seed(1123)` in `Supplement.R`. `Figure2.R` and `Figure5.R` use numerical integration only and involve no random numbers.
-
 ## Running time
 
 `Figure1.R`, `Figure4.R`, `Figure6.R` and `Supplement.R` run large simulations (up to 100,000 replications per setting, or 10,000 datasets for each of the settings in `Supplement.R`) and can take a long time. The other scripts finish quickly.
