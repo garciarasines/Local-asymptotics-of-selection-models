@@ -6,7 +6,7 @@ R code to reproduce all numerical results in
 
 ## Requirements
 
-Base R only (the `stats`, `graphics` and `grDevices` packages, which are loaded by default). No add-on packages are needed. The results in the paper were produced with R [version].
+Base R only (the `stats`, `graphics` and `grDevices` packages, which are loaded by default). No add-on packages are needed.
 
 ## Files
 
